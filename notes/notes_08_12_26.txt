@@ -1,0 +1,70 @@
+LPBF notes - 08 Dec 2026
+
+DATA
+- Paper: Schussler et al. 2026, "Towards real-time prediction of thermal history and hardness in LPBF" (Comput. Mater. Sci. 274, 115025)
+- Dataset: KIT RADAR doi 10.35097/pmem1cb9gu1ck8xz, CC BY-NC-ND 4.0, 307 GB total
+    Training+Validation zip: 244.8 GB (not downloaded)
+    Testing zip: 62.0 GB (downloaded)
+- Testing zip direct link (single file):
+    https://radar.kit.edu/radar-backend/archives/pmem1cb9gu1ck8xz/retrieveFile/abraqb435kvcw3e2
+    (.../versions/1/content = whole 307 GB dataset; do not use)
+- Server does not support resume; restart download from scratch if it drops.
+
+SCC
+- Location: /projectnb/nsf-energize/dgordon/Projects/LPBF
+- Quota: nsf-energize 800 GB shared, ~590 GB free before download
+- Download job (dl_test.sh, job 9167749): ~16.5 MB/s, ~60 min, size verified 62010904777 bytes
+- Unzip job (unzip.sh, job 9169253) -> data/  (67 GB, ~170k files)
+- Layout: data/V14_FEMData__Testing/<test category>/<sim folder>/sequence_XXXX.h5 (+ preview PNGs)
+- Each h5: one evaluation point, ~20k time steps x 25 columns (temp, phase fractions, hardness, laser state, positions)
+
+TESTING ZIP CONTENTS = GENERALIZATION SETS ONLY (paper Tables 4/5)
+- BPT Minus10/Minus20/Plus10/Plus20
+- Power, Speed, Rot, Rot_BPT, Rot_Power +/-10/20, Rot_Speed
+- Rot_Geo5x5, Rot_Geo5x10, Rot_GeoD5 (unseen geometries)
+- No nominal 36 configs -> can't directly reproduce the 2.6 K in-distribution RMSE without the training zip.
+
+GIT
+- Repo: github.com/dallingordon/LPBF (SSH remote, pushes from SCC)
+- .gitignore: *.zip, *.h5, *.hdf5, data/, job logs
+
+COMPUTE
+- Paper: RTX 4090; model B (2x32 LSTM, 14k params) RMSE 2.6 K, ~0.045 s/point inference (ensemble, batch 256)
+- SCC closest GPU: RTX6000ada (same Ada chip). Request: -l gpus=1 -l gpu_type=RTX6000ada
+
+PLAN / NEXT
+- Benchmark hierarchical (SaShiMi-style multi-rate) Mamba: what fits in <=45 ms per full ~20k-step sequence at batch 256
+- Also measure per-step recurrent latency
+- Proof of concept training: train on BPT/Rot/Power sets, test on unseen geometry sets (compare to Table 5, cylinder 4.0 K)
+- Inspect one h5 file to confirm columns before writing data loader
+
+ALTERNATE SCC PROJECT
+- Materials science class queue: #$ -P me500jc
+- Access for 60 days from 08 Dec 2026 (until ~06 Feb 2027)
+
+SCC PROJECTS (checked 08 Dec 2026, 5 PM)
+- Groups: textconv, nsf-energize, me500jc
+- Compute (SU balance): textconv 46,907 | nsf-energize 3,967 | me500jc -4,899 (negative!)
+- Disk (/projectnb): me500jc 1000 GB (~920 free) | nsf-energize 800 GB (~535 free after unzip) | textconv 18.8 TB (~1.9 TB free, nearly full on files)
+
+BUY-IN CHECK
+- Access lists dgordon is on: academic, ece, engineering, kulisgpu, me500jc, nsf-energize, textconv
+- kulisgpu private queue = 2 nodes (scc-c04, scc-c05) with old K40m GPUs -> not useful for modern training
+- No queue tied to me500jc -> it's an allocation (billing + 1 TB disk), not a buy-in
+- *-pub queues are buy-in nodes open to everyone (usually shorter runtime limits)
+
+KULISGPU USE
+- Pros: both nodes idle -> no queue wait; buy-in queue likely outside shared per-user limits, often longer runtimes
+- Cons: K40m GPUs (Kepler) unsupported by current PyTorch / Mamba CUDA kernels; ~20-50x slower than L40S
+- Best use: CPU work (2 nodes x 20 cores x 125 GB RAM) e.g. preprocessing the 170k HDF5 files, CPU-side jobs for other papers
+- Request: -q kulisgpu  (or -l hostname=scc-c04)
+
+UNZIP DONE (6:40 PM)
+- No errors. 167,888 .h5 files, 64 GB in data/
+- Each file: single dataset 'data', shape (20000, 25) -> matches documented 25 columns
+- Zip can be deleted once satisfied (frees 62 GB on nsf-energize)
+
+BUILDS (zip deleted 6:54 PM)
+- 194 simulated builds (sim folders); points per build:
+    79 x 432, 79 x 1088, 9 x 720, 9 x 864, 9 x 1520, 9 x 2208  (sums to 167,888)
+- Split train/val/test BY BUILD to avoid leakage between neighboring points.
