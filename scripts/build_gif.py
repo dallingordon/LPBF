@@ -1,5 +1,5 @@
 """Animate one build: every evaluation point as a 3D dot colored by temperature,
-plus the laser's current scan vector, over the build's total time.
+plus the laser's current scan vector and the laser spot on it, over the build's total time.
 Usage: python build_gif.py <sim_folder> [out.gif] [n_frames] [--full]
 --full: zoom out to the whole part (extents from the laser scan vectors), draw its
 outline as a wireframe box, and show a fading trail of the last 20 scan vectors.
@@ -11,6 +11,7 @@ import numpy as np, h5py
 import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation, PillowWriter
+from laser import choose_frac, spot_xyz
 
 full = "--full" in sys.argv
 args = [a for a in sys.argv[1:] if a != "--full"]
@@ -32,11 +33,14 @@ for j, a in enumerate(arrs):
     T[m, j] = np.interp(times[m], t, a[:, 20])
 ref = max(arrs, key=lambda a: a[-1, 3] - a[0, 3])   # longest record, for laser state
 idx = np.clip(np.searchsorted(ref[:, 3], times), 0, len(ref) - 1)
+_, frac = choose_frac(ref)   # prints which column gives progress along the track
+spot = spot_xyz(ref, frac)
 
 vmin, vmax = np.nanmin(T), np.nanpercentile(T, 99.5)
 fig = plt.figure(figsize=(7, 6)); ax = fig.add_subplot(projection="3d")
 sc = ax.scatter(*xyz.T, c=np.zeros(len(xyz)), cmap="inferno", vmin=vmin, vmax=vmax, s=8)
 laser, = ax.plot([], [], [], "c-", lw=3)
+dot, = ax.plot([], [], [], "o", color="lime", ms=9, mec="k", zorder=10)
 fig.colorbar(sc, ax=ax, shrink=0.6, label="T (K)")
 ax.set_xlabel("x (mm)"); ax.set_ylabel("y (mm)"); ax.set_zlabel("z (mm)")
 title = ax.set_title("")
@@ -72,6 +76,9 @@ def upd(k):
     r = ref[idx[k]]
     if r[8] > 0: laser.set_data_3d([r[10], r[13]], [r[11], r[14]], [r[12], r[15]])
     else: laser.set_data_3d([], [], [])
+    p = spot[idx[k]]
+    if r[8] > 0: dot.set_data_3d([p[0]], [p[1]], [p[2]])
+    else: dot.set_data_3d([], [], [])
     if trail:  # oldest -> faintest; the newest trail line sits under the current one
         past = vstart[vstart <= idx[k]][-TRAIL:]
         for i, ln in enumerate(trail):
@@ -80,7 +87,7 @@ def upd(k):
                 q = ref[past[j]]; ln.set_data_3d([q[10], q[13]], [q[11], q[14]], [q[12], q[15]])
             else: ln.set_data_3d([], [], [])
     title.set_text(f"t = {times[k]:.3f} s   P = {r[8]:.0f} W   hatch {r[19]:.0f}°")
-    return sc, laser, title, *trail
+    return sc, laser, dot, title, *trail
 
 FuncAnimation(fig, upd, frames=nf, interval=80).save(out, writer=PillowWriter(fps=12))
 print("saved", out)
