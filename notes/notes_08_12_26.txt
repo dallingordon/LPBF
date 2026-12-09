@@ -68,3 +68,9 @@ BUILDS (zip deleted 6:54 PM)
 - 194 simulated builds (sim folders); points per build:
     79 x 432, 79 x 1088, 9 x 720, 9 x 864, 9 x 1520, 9 x 2208  (sums to 167,888)
 - Split train/val/test BY BUILD to avoid leakage between neighboring points.
+
+HOW A SEQUENCE IS CUT (inspect_point.py on Sim0052 sequence_0000)
+- col 6 "step percentage" = % progress of laser spot along current scan vector (fit 0.999); spot = start + pct/100*(end-start)
+- Only ONE layer in the record (scan-vector z = 1.560 mm, top of part), one hatch angle (36 deg), ~90 scan vectors
+- No time gaps (no dwell compression). Points in block sit 0-0.3 mm below that layer.
+- => each sequence = the scanning of one (top) layer as seen by points beneath it, not the whole build history
