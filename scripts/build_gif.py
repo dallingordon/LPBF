@@ -1,6 +1,8 @@
 """Animate one build: every evaluation point as a 3D dot colored by temperature,
 plus the laser's current scan vector, over the build's total time.
-Usage: python build_gif.py <sim_folder> [out.gif] [n_frames]
+Usage: python build_gif.py <sim_folder> [out.gif] [n_frames] [--full]
+--full: zoom out to the whole part (extents from the laser scan vectors), draw its
+outline as a wireframe box, and show a fading trail of the last 20 scan vectors.
 Points are aligned on column 3 (total time); a point is hidden while it has no data
 at that moment (e.g. before its layer exists).
 """
@@ -10,9 +12,12 @@ import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation, PillowWriter
 
-folder = sys.argv[1]
-out = sys.argv[2] if len(sys.argv) > 2 else "build.gif"
-nf = int(sys.argv[3]) if len(sys.argv) > 3 else 150
+full = "--full" in sys.argv
+args = [a for a in sys.argv[1:] if a != "--full"]
+folder = args[0]
+out = args[1] if len(args) > 1 else "build.gif"
+nf = int(args[2]) if len(args) > 2 else 150
+TRAIL = 20
 
 files = sorted(glob.glob(os.path.join(folder, "sequence_*.h5")))
 arrs = [h5py.File(f, "r")["data"][()] for f in files]
@@ -36,14 +41,46 @@ fig.colorbar(sc, ax=ax, shrink=0.6, label="T (K)")
 ax.set_xlabel("x (mm)"); ax.set_ylabel("y (mm)"); ax.set_zlabel("z (mm)")
 title = ax.set_title("")
 
+trail = []
+if full:
+    # part extents = range swept by the laser (power > 0) across all point files
+    lo = np.full(3, np.inf); hi = np.full(3, -np.inf)
+    for a in arrs:
+        v = a[a[:, 8] > 0][:, 10:16]
+        if len(v):
+            lo = np.minimum(lo, np.minimum(v[:, :3].min(0), v[:, 3:].min(0)))
+            hi = np.maximum(hi, np.maximum(v[:, :3].max(0), v[:, 3:].max(0)))
+    lo = np.minimum(lo, xyz.min(0)); hi = np.maximum(hi, xyz.max(0))   # keep every point inside
+    lo[2] = min(lo[2], 0.0)   # assume the part starts on the build plate at z = 0
+    print(f"part extents (mm): x {lo[0]:.2f}..{hi[0]:.2f}  y {lo[1]:.2f}..{hi[1]:.2f}  z {lo[2]:.2f}..{hi[2]:.2f}")
+    for xs, ys, zs in [  # 12 edges of the bounding box
+        *[([lo[0], hi[0]], [y, y], [z, z]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])],
+        *[([x, x], [lo[1], hi[1]], [z, z]) for x in (lo[0], hi[0]) for z in (lo[2], hi[2])],
+        *[([x, x], [y, y], [lo[2], hi[2]]) for x in (lo[0], hi[0]) for y in (lo[1], hi[1])]]:
+        ax.plot(xs, ys, zs, color="0.6", lw=0.8)
+    ax.set_xlim(lo[0], hi[0]); ax.set_ylim(lo[1], hi[1]); ax.set_zlim(lo[2], hi[2])
+    ax.set_box_aspect(np.maximum(hi - lo, 1e-6))
+    # rows of ref where a new scan vector starts (laser on and vector changed)
+    on = ref[:, 8] > 0
+    changed = np.r_[True, np.any(np.diff(ref[:, 10:16], axis=0) != 0, axis=1)]
+    vstart = np.flatnonzero(on & changed)
+    trail = [ax.plot([], [], [], "c-", lw=1, alpha=0.05 + 0.6 * (i + 1) / TRAIL)[0] for i in range(TRAIL)]
+
 def upd(k):
     v = T[k]; ok = ~np.isnan(v)
     sc._offsets3d = tuple(xyz[ok].T); sc.set_array(v[ok])
     r = ref[idx[k]]
     if r[8] > 0: laser.set_data_3d([r[10], r[13]], [r[11], r[14]], [r[12], r[15]])
     else: laser.set_data_3d([], [], [])
+    if trail:  # oldest -> faintest; the newest trail line sits under the current one
+        past = vstart[vstart <= idx[k]][-TRAIL:]
+        for i, ln in enumerate(trail):
+            j = i - (TRAIL - len(past))
+            if j >= 0:
+                q = ref[past[j]]; ln.set_data_3d([q[10], q[13]], [q[11], q[14]], [q[12], q[15]])
+            else: ln.set_data_3d([], [], [])
     title.set_text(f"t = {times[k]:.3f} s   P = {r[8]:.0f} W   hatch {r[19]:.0f}°")
-    return sc, laser, title
+    return sc, laser, title, *trail
 
 FuncAnimation(fig, upd, frames=nf, interval=80).save(out, writer=PillowWriter(fps=12))
 print("saved", out)
