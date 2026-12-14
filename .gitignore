@@ -3,3 +3,4 @@
 *.hdf5
 data/
 *.o[0-9]*
+weights/
