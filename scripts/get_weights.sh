@@ -10,7 +10,9 @@ mkdir -p weights && cd weights
 
 URL="https://radar.kit.edu/radar-backend/archives/37da9d66y4t27q55/versions/1/content"
 OUT="lstm_ensembles.tar"
-wget --progress=dot:giga -O "$OUT" "$URL"
+if [ ! -s "$OUT" ]; then
+  wget --progress=dot:giga -O "$OUT" "$URL"
+fi
 ls -l "$OUT"
 file "$OUT"
 
@@ -21,6 +23,8 @@ else
   unzip -o "$OUT"
 fi
 # Unpack the per-model zips (01/02/04 Layers) that come inside.
-find . -name '*_Ensemble.zip' -execdir unzip -o -q {} \;
+find . -name '*_Ensemble.zip' -print0 | while IFS= read -r -d '' z; do
+  unzip -o -q "$z" -d "$(dirname "$z")"
+done
 find . -maxdepth 4 | head -50
 du -sh .
